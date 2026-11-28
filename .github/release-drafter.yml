@@ -1,0 +1,38 @@
+name-template: "fir v$RESOLVED_VERSION"
+tag-template: "v$RESOLVED_VERSION"
+categories:
+  - title: "🚀 Features"
+    labels: [enhancement, feature]
+  - title: "🐛 Fixes"
+    labels: [bug, fix]
+  - title: "📝 Docs"
+    labels: [documentation]
+  - title: "🧰 Maintenance"
+    labels: [chore, ci, dependencies]
+exclude-labels: [skip-changelog]
+change-template: "- $TITLE (#$NUMBER) @$AUTHOR"
+change-title-escapes: '\<*_&'
+version-resolver:
+  major:
+    labels: [major, breaking]
+  minor:
+    labels: [enhancement, feature]
+  default: patch
+autolabeler:
+  - label: enhancement
+    branch: ['/^feat(ure)?[\/-].+/']
+    title: ['/^feat/i']
+  - label: bug
+    branch: ['/^fix[\/-].+/']
+    title: ['/^fix/i']
+  - label: documentation
+    branch: ['/^docs?[\/-].+/']
+    files: ['*.md', 'docs/**']
+  - label: chore
+    branch: ['/^(chore|ci)[\/-].+/']
+template: |
+  ## What's changed
+
+  $CHANGES
+
+  **Full changelog:** https://github.com/$OWNER/$REPOSITORY/compare/$PREVIOUS_TAG...v$RESOLVED_VERSION
