@@ -1,5 +1,8 @@
-use std::env::Args;
+#![allow(unused_imports, unused_variables, dead_code)]
+use std::env;
 use std::fs;
+
+mod workspace;
 
 struct Command<'a> {
     command: String,
@@ -14,23 +17,34 @@ struct Cache<'a> {
     blobs: Vec<&'a str>,
 }
 
-fn main() -> Result<Args, String> {
+fn main() -> std::io::Result<()> {
     // parsing command line arguemnts
-    let dir: &str = &str;
-    let mut args = Args::default();
     let mut iter = env::args().skip(1);
 
-    while let Some(arg) = iter.next() {
-        match arg.as_str() {
-            "commit" => {}
-            "clone" => {:cd
-	    }
-            "init" => {}
-            "add" => {}
-            "diff" => {}
-            "branch " => {}
-            "pull" => {}
-            "push" => {}
+    while let Some(arg) = iter.next()
+    {
+        match arg.as_str()
+	{
+            "commit"   => {}
+            "clone"    => {}
+            "init"     => {}
+            "add"      => {}
+            "diff"     => {}
+            "branch "  => {}
+            "pull"     => {}
+            "push"     => {}
+            "new-workspace" => {
+                let path = "/proc/self/ns/mnt";
+                let before = std::fs::read_link(path)?;
+                workspace::unshare_mount_namespace()?;
+                let after = std::fs::read_link(path)?;
+                println!(
+                    "Mount namespace: {} -> {}",
+                    before.display(),
+                    after.display()
+                );
+            }
+            _ => {}
         }
     }
 
@@ -39,14 +53,13 @@ fn main() -> Result<Args, String> {
 
     // execting commands based on them
     // help
+    Ok(())
 }
-
-fn build_local_copy() {}
-
-fn get_local_copy() {}
 
 fn generate_file_hash(file: &str) -> Blob {
-    let blob: Blob = Blob::new();
+    todo!()
 }
 
-fn generate_diff(source: &str, changes: &str, local_copy: &str) -> &str {}
+fn generate_diff<'a>(source: &'a str, changes: &'a str, local_copy: &'a str) -> &'a str {
+    todo!()
+}
