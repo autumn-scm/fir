@@ -1,0 +1,26 @@
+~ fix next (current working tree)
+-- `init` already records the source as `.fir/source`. Use that path in `new-workspace` and resolve it to a fixed snapshot of the actual project. Record its base version when the workspace starts.
+-- `new-workspace` already calls `unshare` and tries to create a timestamp-named directory. Give each run a unique workspace ID, fail if the directory cannot be created, and save the timestamp as `created_at`. Second-based IDs can collide when starting workspaces in parallel.
+-- finish the namespace setup before mounting. Set up UID/GID mappings for the local worker and make mount propagation private. Keep the worker alive while the workspace is in use.
+-- wire up `create_read_only_base_for_workspace` inside the worker. Bind the snapshot to the workspace's base mount point, then remount it with `MS_RDONLY` and preserve inherited mount flags. Check that the base mount rejects writes.
+-- make `list` show Fir's workspaces. Save the worker PID and mount namespace ID under `.fir/workspaces/<id>/` and compare the saved ID with `/proc/<pid>/ns/mnt` to identify live workers. Keep `/proc/self/mountinfo` for debugging the current namespace.
+
+~ first milestone — Linux workspace spike (WS-0)
+-- start on native Linux with a snapshot of a real local project at a fixed commit. The design identifies the shared base by `(repo_id, branch_id, version)`, and `pull_read_only` will eventually supply it. (../design/autumn.dit.txt:229, 303, 355)
+-- mount the shared read-only base as the OverlayFS `lowerdir`. Give each workspace private `changes`, `work`, and `project` directories for `upperdir`, `workdir`, and the merged mount point. Run work inside `project`. (../design/autumn.dit.txt:355)
+-- run a trusted project test inside the worker and keep its exit status and output. Generate a patch from the merged view against the recorded base version before teardown. Check that the patch applies to a clean copy of that snapshot and includes added, edited, and deleted files. (../design/autumn.dit.txt:183, 363)
+-- on workspace removal or failed setup, release any mounts created by the worker in reverse order, then remove its private directories. (../design/autumn.dit.txt:399)
+-- smoke test two workspaces from one snapshot. Edit, add, and delete files in one and verify the snapshot and second workspace still show their original contents. Remove the first and confirm the second still works.
+-- finish WS-0 with a repeatable script that creates 3–4 workspaces concurrently, runs tests, and destroys them. Record time to ready with `Instant`, disk usage for the shared base and each workspace, test results, and cleanup. The database task was dropped in the issue discussion. (https://github.com/autumn-scm/fir/issues/2#issuecomment-7245863126)
+
+
+~ workspace runtime
+-- set up linux namespaces, read-only toolchains and caches, network off by default, and cgroups v2 limits (../design/autumn.dit.txt:335, fir_runtime)
+-- apply seccomp, Landlock, dropped capabilities and no_new_privs before running agent code (../design/autumn.dit.txt:346, fir_runtime)
+-- run builds, tests and static analysis and collect check results, redacted logs, time and memory (../design/autumn.dit.txt:475, fir / ../design/autumn.dit.txt:497, uc_fix)
+
+
+~ aspen / cleanup
+-- route `pull_read_only` through the host-side Aspen proxy and pass `repo_id` / `branch_id` through unchanged (../design/autumn.dit.txt:219, aspen_api / ../design/autumn.dit.txt:351, fir_runtime)
+-- submit the workspace patch with its base version, check results, and an idempotency key once the patch format is settled (../design/autumn.dit.txt:183, aspen_intake / ../design/autumn.dit.txt:222, aspen_api)
+-- add registry heartbeats, expiry and startup cleanup with protections for pinned workspaces, unsent patches and unflushed results (../design/autumn.dit.txt:385, fir_gc / ../design/autumn.dit.txt:407, fir_registry)

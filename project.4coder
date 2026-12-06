@@ -1,0 +1,44 @@
+version(2);
+project_name = "fir";
+
+patterns = {
+	"*.rs",
+	"*.toml",
+	"Cargo.lock",
+	"*.4coder",
+};
+
+blacklist_patterns = {
+	".*",
+};
+
+paths = {
+	{ .path = "./src", .relative = true, .recursive = true, },
+	{ .path = ".",     .relative = true, .recursive = false, },
+};
+
+load_paths = {
+	.linux = paths,
+};
+
+commands = {
+	.build = {
+		.linux            = "direnv exec . build-notify cargo build --message-format=short",
+		.out              = "*compilation*",
+		.footer_panel     = false,
+		.save_dirty_files = true,
+		.cursor_at_end    = true,
+	},
+	.run = {
+		.linux            = "./target/debug/fir new-workspace",
+		.out              = "*compilation*",
+		.footer_panel     = false,
+		.save_dirty_files = true,
+		.cursor_at_end    = true,
+	},
+};
+
+fkey_command = {
+	.F1 = "build",
+	.F2 = "run",
+};
