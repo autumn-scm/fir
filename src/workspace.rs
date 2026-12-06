@@ -6,8 +6,9 @@ use std::{
     ptr,
 };
 
-struct Workspace<'a> {
-    source: &'a str,
+pub(crate) struct Workspace<'a> {
+    name: &'a str,
+	path: &'a str,
     id: u64,
 }
 
@@ -30,7 +31,7 @@ pub(crate) fn list_all_mount_points() -> io::Result<()> {
 }
 
 // CLONE_NEWNS flag :: creating namespaces
-// https://man7.org/linux/man-pages/man2/unshare.2.html#:~:text=CLONE%5FNEWNS
+// https://man7.org/linux/man-pages/man2/unshare.2.html
 pub(crate) fn unshare_mount_namespace() -> io::Result<()>
 {
     const CLONE_NEWNS: c_int = 0x0002_0000;
@@ -46,24 +47,32 @@ pub(crate) fn unshare_mount_namespace() -> io::Result<()>
     }
 }
 
-pub(crate) fn fir_pull(/*here comes the remote i guess*/)
+pub(crate) fn fir_pull_http()
 {
-	
 	const MS_RDONLY:  c_ulong = 0x0000_0001;
 	
-	// 1.  pull the remote using https or ssh
-	// 1.1 ssh  implementation
-	// 1.2 http implementation
+	todo!();
+	// 1.  pull the remote using http
 	// 2.  mount the directory as MS_RDONLY
 	
 }
 
-pub(crate) fn mount_current_directory_as_read_only_within_the_current_namespace(source: &Path) -> io::Result<()>
+pub(crate) fn fir_pull_ssh()
+{
+	// 1.  pull the remote using http
+	// 2.  mount the directory as MS_RDONLY
+	todo!();
+}
+
+pub(crate) fn mount_current_directory_as_read_only(_source: &str, _target: &str) -> io::Result<()>
 {
     const MS_REMOUNT: c_ulong   = 0x0000_0020;
     const MS_RDONLY:  c_ulong   = 0x0000_0001;
 	
-    let source = CString::new(source.as_os_str().as_bytes())?;
+    let source = CString::new(_source.as_bytes())?;
+    let target = CString::new(_target.as_bytes())?;
+	
+	
 	let result = unsafe {
 		mount(source.as_ptr(), source.as_ptr(), ptr::null(), MS_RDONLY | MS_RDONLY, ptr::null())
 	};
@@ -93,8 +102,8 @@ pub(crate) fn create_read_only_base_for_workspace(source: &Path, target: &Path) 
         return Err(io::Error::last_os_error());
     }
 	
-    let flags = MS_REMOUNT | MS_BIND  | MS_NOSUID | MS_NODEV;
-    let result = unsafe { mount(ptr::null(), target.as_ptr(), ptr::null(), flags, ptr::null()) };
+    let result = unsafe { mount(ptr::null(), target.as_ptr(), ptr::null(), MS_REMOUNT | MS_BIND  | MS_NOSUID | MS_NODEV, ptr::null()) };
+	
     if result == -1 {
         let error = io::Error::last_os_error();
         if unsafe { umount(target.as_ptr()) } == -1 {
@@ -106,3 +115,4 @@ pub(crate) fn create_read_only_base_for_workspace(source: &Path, target: &Path) 
 	
     Ok(())
 }
+
