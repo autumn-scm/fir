@@ -14,17 +14,19 @@ use std::{
 
 mod workspace;
 mod overlay;
+mod diff;
+
+struct State {
+	
+	read_only_section: bool
+}
 
 struct Command<'a> {
     command: String,
     files: Vec<&'a str>,
 }
 
-struct Blob {
-    id: u64,
-}
-
-fn main() -> std::io::Result<()> {
+fn main() -> io::Result<()> {
     // parsing command line arguemnts
     let mut iter = env::args_os().skip(1);
 	
@@ -62,39 +64,33 @@ fn main() -> std::io::Result<()> {
                     return Err(io::Error::new( io::ErrorKind::InvalidInput, "usage: fir init <source-dir>"));
                 };
 				
+				// fs::canonicalize resolves symbolic links and resolves the path etc.
                 let source = fs::canonicalize(source)?;
                 if !source.metadata()?.is_dir() {
                     return Err(io::Error::new(io::ErrorKind::InvalidInput, "source must be a directory"));
                 }
 				
                 let config = Path::new(".fir");
-                fs::create_dir(config)?;
-                if let Err(error) = symlink(&source, config.join("source")) {
-                    let _ = fs::remove_dir(config);
-                    return Err(error);
-                }
-				
-				// TODO: we have to record the current state of the code. and make that out ro buffer
-				// ?? does it rework to just remount the source code as read only within this directory?
-				// how do we define what is source code and what is something else?
-				
-				
-				let _ = fs::create_dir(".fir/base");
-				let _ = fs::create_dir(".fir/upper");
-				let _ = fs::create_dir(".fir/lower");
-				
-				
-				let _ = workspace::mount_current_directory_as_read_only(".", ".fir/base");
-				
+				fs::create_dir_all(config)?;
+				let base_dir = config.join("base");
+				fs::create_dir_all(&base_dir)?; // read only base
+				let _ = workspace::mount_read_only(&base_dir, &base_dir);
 				
 			}
             "diffit"     =>
 			{
 				// 1. diff the workspace code with the read only base
 				let _ = fs::create_dir_all(".fir/patches")?;
+				diff::get_file_diff();
 			}
             "branch "  =>
 			{
+				
+				// TODO: add the possible actions
+                let (Some(branch), None) = (iter.next(), iter.next()) else {
+                    return Err(io::Error::new( io::ErrorKind::InvalidInput, "usage: fir branch <action> <branch-name>"));
+                };
+				
 				
 				
 			}
@@ -111,22 +107,24 @@ fn main() -> std::io::Result<()> {
 			}
             "new-workspace" =>
 			{
-				//- check difference after mounting
-				{
-					let path = "/proc/self/ns/mnt";
-					let before = std::fs::read_link(path)?;
-					let after  = std::fs::read_link(path)?;
-				}
-				
-				
 				let now = SystemTime::now();
 				let time_based_id = now.duration_since(UNIX_EPOCH).expect("error").as_secs();
+				let workspace_dir = Path::new(".fir/workspaces").join(time_based_id.to_string());
+				fs::create_dir_all(&workspace_dir)?;
 				
-				println!("id: {:?}", time_based_id);
-				let workspace_path = format!(".fir/workspaces/{}", time_based_id);
-				let _ = fs::create_dir_all(workspace_path);
+				for name in ["changes", "work", "project"]
+				{
+					fs::create_dir_all(workspace_dir.join(name))?;
+				}
             }
 			"mount" => {
+				
+				fs::create_dir_all(".fir/base")?;
+				fs::create_dir_all(".fir/upper")?;
+				fs::create_dir_all(".fir/lower")?;
+				
+				workspace::mount_read_only(Path::new("."), Path::new(".fir/base"))?;
+				overlay::mount_overlay()?;
 				
 				// attach to a workspace
                 workspace::unshare_mount_namespace()?;
@@ -142,22 +140,12 @@ fn main() -> std::io::Result<()> {
 						
 				};
 				
-                workspace::mount_current_directory_as_read_only(&name, "")?;
-				
+                workspace::mount_read_only(Path::new(&name), Path::new(""))?;
+				overlay::mount_overlay()?;
 			}
             _ => {}
         }
     }
 	
     Ok(())
-}
-
-// - version control
-
-fn generate_file_hash(file: &str) -> Blob {
-    todo!()
-}
-
-fn generate_diff<'a>(source: &'a str, changes: &'a str, local_copy: &'a str) -> &'a str {
-    todo!()
 }

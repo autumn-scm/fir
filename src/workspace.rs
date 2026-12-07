@@ -1,9 +1,10 @@
 use std::{
     ffi::{CString, c_char, c_int, c_ulong, c_void},
-    io,
+    io::{self, Write},
     os::unix::ffi::OsStrExt,
     path::Path,
     ptr,
+	fs::OpenOptions
 };
 
 pub(crate) struct Workspace<'a> {
@@ -17,9 +18,10 @@ pub(crate) struct Workspace<'a> {
 
 #[link(name = "c")]
 unsafe extern "C" {
-    fn unshare(flags: c_int) -> c_int;
-	fn mount(source: *const c_char, target: *const c_char, filesystemtype: *const c_char, mountflags: c_ulong, data: *const c_void) -> c_int;
-	fn umount(target: *const c_char) -> c_int;
+    pub(crate) fn unshare(flags: c_int) -> c_int;
+	pub(crate) fn mount(source: *const c_char, target: *const c_char, filesystemtype: *const c_char, mountflags: c_ulong, data: *const c_void) -> c_int;
+	pub(crate) fn umount(target: *const c_char) -> c_int;
+	pub(crate) fn geteuid() -> c_int;
 	
 }
 
@@ -37,12 +39,27 @@ pub(crate) fn unshare_mount_namespace() -> io::Result<()>
     const CLONE_NEWNS: c_int = 0x0002_0000;
     const CLONE_NEWUSER: c_int = 0x1000_0000;
 	
+	let saved_uid = 0;
+	
+	
     if unsafe { unshare(CLONE_NEWNS | CLONE_NEWUSER) } == -1
 	{
         Err(io::Error::last_os_error())
     }
 	else
 	{
+		// write 0 for the uid
+		let mut file = OpenOptions::new().write(true).open("/proc/self/uid_map")?;
+		let mapping = format!("0 {saved_uid} 1\n");
+		let written = file.write(mapping.as_bytes())?;
+		if written != mapping.len() {
+			return Err(io::Error::other("short write to uid_map"));
+		}
+		
+		// /proc/self/setgroups = deny\n;
+		// /proc/self/gid_map = 0 ;
+		
+		
         Ok(())
     }
 }
@@ -64,17 +81,18 @@ pub(crate) fn fir_pull_ssh()
 	todo!();
 }
 
-pub(crate) fn mount_current_directory_as_read_only(_source: &str, _target: &str) -> io::Result<()>
+
+
+pub(crate) fn mount_read_only(source: &Path, target: &Path) -> io::Result<()>
 {
     const MS_REMOUNT: c_ulong   = 0x0000_0020;
     const MS_RDONLY:  c_ulong   = 0x0000_0001;
 	
-    let source = CString::new(_source.as_bytes())?;
-    let target = CString::new(_target.as_bytes())?;
-	
+	let source = CString::new(source.as_os_str().as_bytes())?;
+	let target = CString::new(target.as_os_str().as_bytes())?;
 	
 	let result = unsafe {
-		mount(source.as_ptr(), source.as_ptr(), ptr::null(), MS_RDONLY | MS_RDONLY, ptr::null())
+		mount(source.as_ptr(), target.as_ptr(), ptr::null(), MS_RDONLY | MS_RDONLY, ptr::null())
 	};
 	
 	if result == -1 {

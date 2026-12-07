@@ -1,16 +1,27 @@
-~ fix next (current working tree)
--- `init` already records the source as `.fir/source`. Use that path in `new-workspace` and resolve it to a fixed snapshot of the actual project. Record its base version when the workspace starts.
--- `new-workspace` already calls `unshare` and tries to create a timestamp-named directory. Give each run a unique workspace ID, fail if the directory cannot be created, and save the timestamp as `created_at`. Second-based IDs can collide when starting workspaces in parallel.
--- finish the namespace setup before mounting. Set up UID/GID mappings for the local worker and make mount propagation private. Keep the worker alive while the workspace is in use.
--- wire up `create_read_only_base_for_workspace` inside the worker. Bind the snapshot to the workspace's base mount point, then remount it with `MS_RDONLY` and preserve inherited mount flags. Check that the base mount rejects writes.
--- make `list` show Fir's workspaces. Save the worker PID and mount namespace ID under `.fir/workspaces/<id>/` and compare the saved ID with `/proc/<pid>/ns/mnt` to identify live workers. Keep `/proc/self/mountinfo` for debugging the current namespace.
+~ where i left off (current working tree)
+-- `cargo build --offline` passes. `mount_read_only()` takes `&Path` arguments, converts both paths to `CString`, and passes the target to `mount()`.
+-- `init` creates `.fir/base`. It still requires and validates a source argument and discards the result of trying to mount `.fir/base` onto itself.
+-- `new-workspace` creates `changes`, `work`, and `project` under `.fir/workspaces/<timestamp>/`. The ID uses whole seconds and `create_dir_all()` can reuse a directory if two calls get the same ID.
+-- `unshare_mount_namespace()` attempts to write `uid_map` after `unshare()`. The saved UID is still hardcoded to `0`. `setgroups`, `gid_map`, and private mount propagation are pending.
+-- `mount` tries the read-only mount and overlay before `unshare()`. The second read-only mount gets an empty target. `mount_overlay()` still uses relative `base` and `patches` paths.
+-- `diffit` creates `.fir/patches` and calls into `diff.rs`. `get_file_diff()` passes empty paths to `generate_diff()`, which still panics at `todo!()`.
+
+~ fix next
+-- finish `unshare_mount_namespace()`. Save the caller's effective UID and GID with `geteuid()` and `getegid()` before `unshare()`. Write `uid_map`, write `deny` to `setgroups`, then write `gid_map`. Make mount propagation recursively private before mounting anything.
+-- finish project-local `fir init`. Drop the leftover source argument and validation. Create `.fir/` from the project root and move mounting into the worker.
+-- prepare one fixed snapshot at `.fir/base/<revision>/` for each project revision. Keep Fir's state out of the snapshot. Record the base revision in each workspace so every workspace on that revision uses the same `lowerdir`.
+-- finish `mount_read_only()` using the existing bind and remount code. Bind the snapshot, then remount with `MS_REMOUNT | MS_BIND | MS_RDONLY` while preserving inherited mount flags. Check that writes through the base mount fail.
+-- give `new-workspace` a unique ID and save the timestamp separately as `created_at`. Create the workspace directory exclusively and report failures. Keep `changes`, `work`, and `project` under `.fir/workspaces/<id>/`. Start with an empty `work` directory on the same filesystem as `changes`.
+-- have the worker pass the shared snapshot path and the private workspace paths to `mount_overlay()`. Use `upperdir=changes` and mount at `project`. Make the standalone `mount` command parse the paths its usage advertises and run this setup once, after namespace setup.
+-- run commands with `project` as their working directory and keep the worker alive for the session. On a later session, remount the recorded base with the saved writable layer.
 
 ~ first milestone — Linux workspace spike (WS-0)
 -- start on native Linux with a snapshot of a real local project at a fixed commit. The design identifies the shared base by `(repo_id, branch_id, version)`, and `pull_read_only` will eventually supply it. (../design/autumn.dit.txt:229, 303, 355)
--- mount the shared read-only base as the OverlayFS `lowerdir`. Give each workspace private `changes`, `work`, and `project` directories for `upperdir`, `workdir`, and the merged mount point. Run work inside `project`. (../design/autumn.dit.txt:355)
--- run a trusted project test inside the worker and keep its exit status and output. Generate a patch from the merged view against the recorded base version before teardown. Check that the patch applies to a clean copy of that snapshot and includes added, edited, and deleted files. (../design/autumn.dit.txt:183, 363)
--- on workspace removal or failed setup, release any mounts created by the worker in reverse order, then remove its private directories. (../design/autumn.dit.txt:399)
--- smoke test two workspaces from one snapshot. Edit, add, and delete files in one and verify the snapshot and second workspace still show their original contents. Remove the first and confirm the second still works.
+-- make `list` show Fir's workspaces. Save the worker PID and mount namespace ID under `.fir/workspaces/<id>/` and compare the saved ID with `/proc/<pid>/ns/mnt` to identify live workers. Keep `/proc/self/mountinfo` for debugging the current namespace.
+-- run a trusted project test inside the worker and keep its exit status and output.
+-- finish `diffit`. Compare the mounted `project` tree with the recorded base snapshot before teardown and save the patch under `.fir/patches`. Apply it to a clean copy of that snapshot and check that it captures adds, edits, and deletes. (../design/autumn.dit.txt:183, 363)
+-- on session close or failed setup, unmount `project` before releasing any bind mount the worker created. Remove the private directories on workspace deletion or failed creation. Keep the shared snapshot available to other workspaces. (../design/autumn.dit.txt:399)
+-- repeat the two-workspace smoke test through the Fir CLI. Edit, add, and delete files in one and verify the snapshot and second workspace still show their original contents. Remove the first and confirm the second still works.
 -- finish WS-0 with a repeatable script that creates 3–4 workspaces concurrently, runs tests, and destroys them. Record time to ready with `Instant`, disk usage for the shared base and each workspace, test results, and cleanup. The database task was dropped in the issue discussion. (https://github.com/autumn-scm/fir/issues/2#issuecomment-7245863126)
 
 
@@ -18,6 +29,7 @@
 -- set up linux namespaces, read-only toolchains and caches, network off by default, and cgroups v2 limits (../design/autumn.dit.txt:335, fir_runtime)
 -- apply seccomp, Landlock, dropped capabilities and no_new_privs before running agent code (../design/autumn.dit.txt:346, fir_runtime)
 -- run builds, tests and static analysis and collect check results, redacted logs, time and memory (../design/autumn.dit.txt:475, fir / ../design/autumn.dit.txt:497, uc_fix)
+-- test a native Windows workspace backend with the same shared snapshot and private edits.
 
 
 ~ aspen / cleanup
