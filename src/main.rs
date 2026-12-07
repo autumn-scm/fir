@@ -16,21 +16,18 @@ mod workspace;
 mod overlay;
 mod diff;
 
-struct State {
-	
-	read_only_section: bool
-}
-
-struct Command<'a> {
-    command: String,
-    files: Vec<&'a str>,
+// the staged files have the life time of the complete state.
+// because fir is a stateless machine but saves a state per directory
+// we read and write this complete state with every call
+struct State<'a> {
+	read_only_section_is_monuted: bool,
+	staged_files: Vec<&'a str>,
+	workspaces: Vec<workspace::Workspace<'a>>,
 }
 
 fn main() -> io::Result<()> {
     // parsing command line arguemnts
     let mut iter = env::args_os().skip(1);
-	
-	let workspaces: Vec<workspace::Workspace> = Vec::new();
 	
     while let Some(arg) = iter.next()
     {
@@ -41,7 +38,8 @@ fn main() -> io::Result<()> {
             "stage"    =>
 			{
 				let mut files: Vec<OsString> = Vec::new();
-				while let Some(file) = iter.next() {
+				while let Some(file) = iter.next()
+				{
 					files.push(file);
 				}
 				
@@ -50,8 +48,6 @@ fn main() -> io::Result<()> {
 					let path = Path::new(file);
 					if path.is_file() {}
 					else if path.is_dir() {}
-					
-					
 				}
 			}
             "clone"    => {
