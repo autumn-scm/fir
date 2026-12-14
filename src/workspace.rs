@@ -1,5 +1,5 @@
 use std::{
-    ffi::{CString, c_char, c_int, c_ulong, c_void},
+    ffi::{CString, c_char, c_int, c_ulong, c_void, c_uint},
     io::{self, Write},
     os::unix::ffi::OsStrExt,
     path::Path,
@@ -21,7 +21,8 @@ unsafe extern "C" {
     pub(crate) fn unshare(flags: c_int) -> c_int;
 	pub(crate) fn mount(source: *const c_char, target: *const c_char, filesystemtype: *const c_char, mountflags: c_ulong, data: *const c_void) -> c_int;
 	pub(crate) fn umount(target: *const c_char) -> c_int;
-	pub(crate) fn geteuid() -> c_int;
+	pub(crate) fn geteuid() -> c_uint;
+	pub(crate) fn getegid() -> c_uint;
 	
 }
 
@@ -39,29 +40,55 @@ pub(crate) fn unshare_mount_namespace() -> io::Result<()>
     const CLONE_NEWNS: c_int = 0x0002_0000;
     const CLONE_NEWUSER: c_int = 0x1000_0000;
 	
-	let saved_uid = 0;
+	let saved_uid = unsafe {
+		geteuid()
+	};
 	
+	let saved_gid = unsafe {
+		getegid()
+	};
 	
     if unsafe { unshare(CLONE_NEWNS | CLONE_NEWUSER) } == -1
 	{
-        Err(io::Error::last_os_error())
+        Err(io::Error::last_os_error())?;
     }
 	else
 	{
-		// write 0 for the uid
-		let mut file = OpenOptions::new().write(true).open("/proc/self/uid_map")?;
-		let mapping = format!("0 {saved_uid} 1\n");
-		let written = file.write(mapping.as_bytes())?;
-		if written != mapping.len() {
-			return Err(io::Error::other("short write to uid_map"));
+		//- uid
+		{
+			let mut file = OpenOptions::new().write(true).open("/proc/self/uid_map")?;
+			let mapping = format!("0 {saved_uid} 1\n");
+			let written = file.write(mapping.as_bytes())?;
+			
+			if written != mapping.len() {
+				return Err(io::Error::other("short write to uid_map"));
+			}
 		}
 		
-		// /proc/self/setgroups = deny\n;
-		// /proc/self/gid_map = 0 ;
+		//- groups
+		{
+			let mut file = OpenOptions::new().write(true).open("/proc/self/setgroups")?;
+			let mapping  = format!("deny\n");
+			let written = file.write(mapping.as_bytes())?;
+			
+			if written != mapping.len() {
+				return Err(io::Error::other("short write to setgroups map"));
+			}
+		}
 		
-		
-        Ok(())
-    }
+		//- groups
+		{
+			let mut file = OpenOptions::new().write(true).open("/proc/self/gid_map")?;
+			let mapping = format!("0 {saved_gid} 1\n");
+			let written = file.write(mapping.as_bytes())?;
+			
+			if written != mapping.len() {
+				return Err(io::Error::other("short write to gid map"));
+			}
+		}
+	}
+	
+	Ok(())
 }
 
 pub(crate) fn fir_pull_http()
