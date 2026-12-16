@@ -25,28 +25,20 @@ struct State<'a> {
 	workspaces: Vec<workspace::Workspace<'a>>,
 }
 
-fn find_project_root(dir: &str) -> io::Result<()>
+fn find_project_root() -> io::Result<PathBuf>
 {
-	let found: bool = false;
-	
-	
-	// read the parent directory
-	
-	let entries = fs::read_dir(dir)?;
-	for entry in entries
+    let mut dir = env::current_dir()?;
+    loop
+    {
+	if dir.join(".fir").is_dir()
 	{
-		println!("{}", dir);
-		let entry = entry?;
-		if entry.file_name() == ".fir" {
-			println!("{}", entry.path().display());
-			return Ok(());
-		} else {
-			// TODO: if .. count is bigger then 2 add a slash
-			find_project_root(format!("{}.", dir).as_str())?;
-		}
+	    return Ok(dir);
 	}
-	
-	Ok(())
+	if !dir.pop()
+	{
+	    return Err(io::Error::new(io::ErrorKind::NotFound, "not inside a fir project (no .fir found)"));
+	}
+    }
 }
 
 
@@ -58,21 +50,22 @@ fn setup_dir_structure() -> io::Result<()>
 	Ok(())
 }
 
+
 fn main() -> io::Result<()> {
 	
 	find_project_root(".")?;
 	
-    // parsing command line arguemnts
-    let mut iter = env::args_os().skip(1);
+	// parsing command line arguemnts
+	let mut iter = env::args_os().skip(1);
 	
-    while let Some(arg) = iter.next()
-    {
+	while let Some(arg) = iter.next()
+	{
 		// NOTE: every command can get a target directory as a param
-        match arg.to_str().unwrap_or_default()
+		match arg.to_str().unwrap_or_default()
 		{
 			// NOTE: I don't know if this is the way we want to try to list the mounted points because this seems to give us more then we want. it pulls user level mount points
 			"list" => { workspace::list_all_mount_points()?; }
-            "stage" =>
+			"stage" =>
 			{
 				let mut files: Vec<OsString> = Vec::new();
 				while let Some(file) = iter.next()
@@ -87,11 +80,11 @@ fn main() -> io::Result<()> {
 					else if path.is_dir() {}
 				}
 			}
-            "clone" => {
+			"clone" => {
 				workspace::fir_pull_http();
 				workspace::fir_pull_ssh();
 			}
-            "init" =>
+			"init" =>
 			{
 				let source  = match iter.next() {
 					Some(dir) => dir,
@@ -99,12 +92,12 @@ fn main() -> io::Result<()> {
 				};
 				
 				// fs::canonicalize resolves symbolic links and resolves the path etc.
-                let source = fs::canonicalize(source)?;
-                if !source.metadata()?.is_dir() {
-                    return Err(io::Error::new(io::ErrorKind::InvalidInput, "source must be a directory"));
-                }
+				let source = fs::canonicalize(source)?;
+				if !source.metadata()?.is_dir() {
+					return Err(io::Error::new(io::ErrorKind::InvalidInput, "source must be a directory"));
+				}
 				
-                let config = Path::new(".fir");
+				let config = Path::new(".fir");
 				
 				fs::create_dir_all(config)?;
 				let base_dir = config.join("base");
@@ -114,36 +107,36 @@ fn main() -> io::Result<()> {
 				let _ = workspace::mount_read_only(&base_dir, &base_dir);
 				
 			}
-            "diffit" =>
+			"diffit" =>
 			{
 				// 1. diff the workspace code with the read only base
 				let _ = fs::create_dir_all(".fir/patches")?;
 				diff::get_file_diff();
 			}
-            "branch" =>
+			"branch" =>
 			{
 				
 				// TODO: add the possible actions
-                let (Some(branch), None) = (iter.next(), iter.next()) else
+				let (Some(branch), None) = (iter.next(), iter.next()) else
 				{
-                    return Err(io::Error::new( io::ErrorKind::InvalidInput, "usage: fir branch <action> <branch-name>"));
-                };
+					return Err(io::Error::new( io::ErrorKind::InvalidInput, "usage: fir branch <action> <branch-name>"));
+				};
 				
 				
 				
 			}
-            "pull" =>
+			"pull" =>
 			{
 				
 				
 			}
-            "push" =>
+			"push" =>
 			{
 				// this could maybe the call to initiate the "garbage" collector that cleanes up workspaces
 				
 				
 			}
-            "new-workspace" =>
+			"new-workspace" =>
 			{
 				let now = SystemTime::now();
 				let time_based_id = now.duration_since(UNIX_EPOCH).expect("error").as_secs();
@@ -154,7 +147,7 @@ fn main() -> io::Result<()> {
 				{
 					fs::create_dir_all(workspace_dir.join(name))?;
 				}
-            }
+			}
 			"mount" =>
 			{
 				let target_dir = match iter.next()
@@ -171,11 +164,11 @@ fn main() -> io::Result<()> {
 				overlay::mount_overlay()?;
 				
 				// attach to a workspace
-                workspace::unshare_mount_namespace()?;
+				workspace::unshare_mount_namespace()?;
 				
-                let (Some(source), None) = (iter.next(), iter.next()) else {
-                    return Err(io::Error::new( io::ErrorKind::InvalidInput, "usage: fir mount <source-dir> <target-dir>"));
-                };
+				let (Some(source), None) = (iter.next(), iter.next()) else {
+					return Err(io::Error::new( io::ErrorKind::InvalidInput, "usage: fir mount <source-dir> <target-dir>"));
+				};
 				
 				let name = match source.into_string() {
 					
@@ -184,12 +177,12 @@ fn main() -> io::Result<()> {
 						
 				};
 				
-                workspace::mount_read_only(Path::new(&name), Path::new(""))?;
+				workspace::mount_read_only(Path::new(&name), Path::new(""))?;
 				overlay::mount_overlay()?;
 			}
-            _ => {}
-        }
-    }
+			_ => {}
+		}
+	}
 	
-    Ok(())
+	Ok(())
 }

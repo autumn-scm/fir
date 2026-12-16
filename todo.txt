@@ -3,6 +3,14 @@ Current status
 - `cargo check --offline` passes.
 - Namespace setup saves the effective UID and GID before `unshare()`. It
   writes `uid_map`, then `deny` to `setgroups`, then `gid_map`.
+- After the maps, namespace setup remounts `/` with `MS_REC | MS_PRIVATE`.
+  `MS_REC` is defined as `0x0400`, which is `MS_NOATIME`. The kernel drops
+  it, so only `/` becomes private and its submounts stay shared or slave.
+- `find_project_root()` runs first in `main()` and fails every command. It
+  appends a dot instead of moving to the parent, so it tries `...`, gets
+  ENOENT, and recurses before it has checked every entry.
+- `src/` is indented with tabs. `rustfmt.toml` lacks `hard_tabs = true`, so
+  `cargo fmt` would turn them into spaces.
 - `init` now uses `.` as its default source. It still accepts a source path
   and ignores errors from mounting `.fir/base` onto itself.
 - Workspace IDs can collide when two workspaces are created in the same second.
@@ -13,7 +21,12 @@ Current status
 
 Fix next
 
-- Make mount propagation recursively private before the worker mounts anything.
+- Set `MS_REC` to `0x4000`. Call `unshare_mount_namespace()` first in the
+  `mount` arm, before any mount. Check `/proc/self/mountinfo` in the worker
+  and verify that no line has `shared:` or `master:`.
+- Make `find_project_root()` walk up with `PathBuf::pop()` and return the
+  directory that holds `.fir`. Call it only in commands that need a project,
+  so `init` and `clone` work without `.fir`.
 - Create one snapshot at `.fir/base/<revision>/` per revision. Exclude Fir
   state and record which snapshot each workspace uses as its overlay base.
 - Bind-mount the snapshot, then remount it with
