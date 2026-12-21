@@ -1,37 +1,48 @@
 Current status
 
-- `cargo check --offline` passes.
+- `cargo check --offline` fails with two errors, both in `main.rs`:
+  `PathBuf` is not imported, and `find_project_root(".")` passes an
+  argument to a function that takes none.
 - Namespace setup saves the effective UID and GID before `unshare()`. It
   writes `uid_map`, then `deny` to `setgroups`, then `gid_map`.
 - After the maps, namespace setup remounts `/` with `MS_REC | MS_PRIVATE`.
-  `MS_REC` is defined as `0x0400`, which is `MS_NOATIME`. The kernel drops
-  it, so only `/` becomes private and its submounts stay shared or slave.
-- `find_project_root()` runs first in `main()` and fails every command. It
-  appends a dot instead of moving to the parent, so it tries `...`, gets
-  ENOENT, and recurses before it has checked every entry.
+  `MS_REC` is now `0x4000`, so the recursive private remount takes effect.
+- `find_project_root()` walks up with `PathBuf::pop()` and returns the
+  directory that holds `.fir`. `main()` still calls it before it parses
+  arguments, so it would fail `init` and `clone` outside a project.
 - `src/` is indented with tabs. `rustfmt.toml` lacks `hard_tabs = true`, so
   `cargo fmt` would turn them into spaces.
 - `init` now uses `.` as its default source. It still accepts a source path
   and ignores errors from mounting `.fir/base` onto itself.
-- Workspace IDs can collide when two workspaces are created in the same second.
+- Workspace IDs are still whole seconds, so two workspaces created in the
+  same second collide. `create_dir_all()` reuses the directory instead of
+  failing, and nothing records `created_at` or the base snapshot.
 - `mount` runs before namespace setup and passes an empty target to a
   second mount.
-- `mount_overlay()` still uses relative `base` and `patches` paths.
-- `diffit` passes empty paths to an unfinished diff function and panics.
+- `mount_read_only()` passes `MS_RDONLY | MS_RDONLY`, has no `MS_BIND`, and
+  never remounts, so it cannot bind a snapshot read-only.
+  `create_read_only_base_for_workspace()` does bind then remount but drops
+  `MS_RDONLY` from the remount flags.
+- `mount_overlay()` takes no arguments and still uses relative `base`,
+  `patches`, `work` and `project` paths.
+- `diffit` passes empty paths to `generate_diff()`, which is `todo!()`.
+- `list_all_mount_points()` reads `/proc/self/mountinfo` and discards it.
 
 Fix next
 
-- Set `MS_REC` to `0x4000`. Call `unshare_mount_namespace()` first in the
-  `mount` arm, before any mount. Check `/proc/self/mountinfo` in the worker
-  and verify that no line has `shared:` or `master:`.
-- Make `find_project_root()` walk up with `PathBuf::pop()` and return the
-  directory that holds `.fir`. Call it only in commands that need a project,
-  so `init` and `clone` work without `.fir`.
+- Import `PathBuf` in `main.rs` and call `find_project_root()` with no
+  arguments. Move the call out of `main()` into the arms that need a
+  project, so `init` and `clone` work without `.fir`.
+- Call `unshare_mount_namespace()` first in the `mount` arm, before any
+  mount, and drop the second mount with the empty target. Print
+  `/proc/self/mountinfo` from `list_all_mount_points()` and verify that no
+  line has `shared:` or `master:` in the worker.
 - Create one snapshot at `.fir/base/<revision>/` per revision. Exclude Fir
   state and record which snapshot each workspace uses as its overlay base.
 - Bind-mount the snapshot, then remount it with
-  `MS_REMOUNT | MS_BIND | MS_RDONLY`. Preserve existing mount flags and
-  verify that writes through the mount fail.
+  `MS_REMOUNT | MS_BIND | MS_RDONLY`. Fold `mount_read_only()` into that
+  path or fix its flags. Preserve existing mount flags and verify that
+  writes through the mount fail.
 - Give each workspace a unique ID and save the time as `created_at`.
   Create `.fir/workspaces/<id>/` exclusively and report failures. Put
   `changes`, `work`, and `project` inside it. Keep `work` empty at setup

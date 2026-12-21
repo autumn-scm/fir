@@ -40,7 +40,7 @@ unsafe extern "C" {
 pub(crate) fn list_all_mount_points() -> io::Result<()> {
 	let path     = "/proc/self/mountinfo";
 	let contents = std::fs::read_to_string(path)?;
-	// print!("{contents}");
+	print!("{contents}");
 	Ok(())
 }
 
